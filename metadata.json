@@ -1,0 +1,6 @@
+{
+  "name": "SMS Browser",
+  "description": "Autonomous Android SMS Gateway Server and Client Mobile App for accessing web pages and Telegram over SMS without mobile internet.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

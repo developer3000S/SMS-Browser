@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">SMS Browser</string>
+    <string name="pin_lock_title">SMS Browser Server</string>
+    <string name="pin_lock_subtitle">Введите PIN-код администратора (по умолчанию 1234)</string>
+    <string name="nav_dashboard">Сводка</string>
+    <string name="nav_users">Абоненты</string>
+    <string name="nav_monitor">SMS Монитор</string>
+    <string name="nav_telegram">Telegram</string>
+    <string name="nav_settings">Настройки</string>
+</resources>
