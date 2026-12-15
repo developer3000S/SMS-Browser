@@ -84,6 +84,9 @@ class ServerAdminViewModel(
   val config: StateFlow<ServerConfig> = container.settingsRepository.configFlow
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ServerConfig())
 
+  val ipcToken: StateFlow<String> = container.settingsRepository.ipcTokenFlow
+    .stateIn(viewModelScope, SharingStarted.Eagerly, container.ipcToken)
+
   val health: StateFlow<ServerHealthSnapshot> = combine(
     ServerRuntimeBridge.isServiceRunning,
     container.telemetryMonitor.status,
@@ -118,6 +121,10 @@ class ServerAdminViewModel(
   val currentTimeMs: StateFlow<Long> = _tickerMs.asStateFlow()
 
   init {
+    viewModelScope.launch {
+      val token = container.settingsRepository.getOrCreateIpcToken()
+      container.ipcToken = token
+    }
     viewModelScope.launch {
       while (true) {
         delay(1000L)
@@ -351,7 +358,28 @@ class ServerAdminViewModel(
     }
   }
 
-  fun getIpcToken(): String = container.ipcToken
+  fun updateIpcToken(newToken: String) {
+    val trimmed = newToken.trim()
+    if (trimmed.length < 4) {
+      _lockState.update { it.copy(statusBanner = "IPC токен должен содержать минимум 4 символа") }
+      return
+    }
+    viewModelScope.launch {
+      val saved = container.setOrGenerateIpcToken(trimmed)
+      container.auditLogRepository.log("ADMIN", "IPC_TOKEN_UPDATED", "Администратор обновил IPC токен")
+      _lockState.update { it.copy(statusBanner = "IPC токен установлен: $saved") }
+    }
+  }
+
+  fun regenerateIpcToken() {
+    viewModelScope.launch {
+      val generated = container.setOrGenerateIpcToken(null)
+      container.auditLogRepository.log("ADMIN", "IPC_TOKEN_REGENERATED", "Сгенерирован новый IPC токен")
+      _lockState.update { it.copy(statusBanner = "Сгенерирован новый IPC токен: $generated") }
+    }
+  }
+
+  fun getIpcToken(): String = ipcToken.value.ifBlank { container.ipcToken }
 
   class Factory(
     private val context: Context,

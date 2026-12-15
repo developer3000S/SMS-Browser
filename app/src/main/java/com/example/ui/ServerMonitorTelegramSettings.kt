@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,11 +15,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -291,17 +299,21 @@ fun ServerSettingsScreen(
   auditLogs: List<AuditLogEntry>,
   ipcToken: String,
   onSaveConfig: (ServerConfig) -> Unit,
+  onSaveIpcToken: (String) -> Unit,
+  onRegenerateIpcToken: () -> Unit,
   onChangePin: (String) -> Unit,
   onExportBackupClick: () -> Unit,
   onImportBackupClick: () -> Unit,
   onLockNow: () -> Unit,
 ) {
+  val context = LocalContext.current
   var dailySms by remember(config) { mutableStateOf(config.defaultDailySmsLimit.toString()) }
   var connectTimeout by remember(config) { mutableStateOf(config.httpConnectTimeoutSec.toString()) }
   var readTimeout by remember(config) { mutableStateOf(config.httpReadTimeoutSec.toString()) }
   var maxSegments by remember(config) { mutableStateOf(config.maxLogicalPageSegments.toString()) }
   var circuitMax by remember(config) { mutableStateOf(config.circuitBreakerMaxSmsPerMinute.toString()) }
   var homeUrl by remember(config) { mutableStateOf(config.defaultHomeUrl) }
+  var ipcTokenDraft by remember(ipcToken) { mutableStateOf(ipcToken) }
   var newPinDraft by remember { mutableStateOf("") }
 
   LazyColumn(
@@ -317,10 +329,48 @@ fun ServerSettingsScreen(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Параметры шлюза и таймауты", style = MaterialTheme.typography.titleMedium)
           Text(
-            "IPC Токен клиента: $ipcToken (порт ${config.ipcPort})",
+            "REST/IPC порт сервера: ${config.ipcPort}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.secondary,
           )
+          OutlinedTextField(
+            value = ipcTokenDraft,
+            onValueChange = { ipcTokenDraft = it },
+            label = { Text("IPC Токен клиента") },
+            singleLine = true,
+            trailingIcon = {
+              IconButton(
+                onClick = {
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                  cm?.setPrimaryClip(ClipData.newPlainText("IPC Token", ipcTokenDraft.ifBlank { ipcToken }))
+                },
+                modifier = Modifier.testTag("settings_copy_ipc_token_button"),
+              ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = "Копировать IPC токен")
+              }
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("settings_ipc_token_input"),
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+              onClick = { onSaveIpcToken(ipcTokenDraft) },
+              modifier = Modifier
+                .weight(1f)
+                .testTag("settings_save_ipc_token_button"),
+            ) {
+              Text("Установить токен")
+            }
+            OutlinedButton(
+              onClick = onRegenerateIpcToken,
+              modifier = Modifier
+                .weight(1f)
+                .testTag("settings_regenerate_ipc_token_button"),
+            ) {
+              Text("Сгенерировать")
+            }
+          }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
               value = dailySms,

@@ -105,11 +105,37 @@ class DataStoreSettingsRepository(
     return context.serverSettingsDataStore.data.first()[Keys.SERVER_AUTOSTART_ACTIVE] ?: true
   }
 
+  private val tokenMutex = kotlinx.coroutines.sync.Mutex()
+
+  val ipcTokenFlow: Flow<String> = context.serverSettingsDataStore.data.map { prefs ->
+    prefs[Keys.IPC_AUTH_TOKEN].orEmpty()
+  }
+
   suspend fun getOrCreateIpcToken(): String {
     val existing = context.serverSettingsDataStore.data.first()[Keys.IPC_AUTH_TOKEN]
     if (!existing.isNullOrBlank()) return existing
-    val generated = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
-    context.serverSettingsDataStore.edit { it[Keys.IPC_AUTH_TOKEN] = generated }
-    return generated
+    tokenMutex.lock()
+    return try {
+      val recheck = context.serverSettingsDataStore.data.first()[Keys.IPC_AUTH_TOKEN]
+      if (!recheck.isNullOrBlank()) return recheck
+      val generated = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+      context.serverSettingsDataStore.edit { it[Keys.IPC_AUTH_TOKEN] = generated }
+      generated
+    } finally {
+      tokenMutex.unlock()
+    }
+  }
+
+  suspend fun setIpcToken(newToken: String): String {
+    val normalized = newToken.trim().ifBlank {
+      java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+    }
+    tokenMutex.lock()
+    return try {
+      context.serverSettingsDataStore.edit { it[Keys.IPC_AUTH_TOKEN] = normalized }
+      normalized
+    } finally {
+      tokenMutex.unlock()
+    }
   }
 }

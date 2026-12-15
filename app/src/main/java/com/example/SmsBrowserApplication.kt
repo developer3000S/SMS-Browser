@@ -129,9 +129,19 @@ class ServerContainer(context: Context) {
 
   @Volatile
   var ipcToken: String = ""
-    private set
+    internal set
 
   private var ipcServer: LocalIpcHttpServer? = null
+
+  suspend fun setOrGenerateIpcToken(customToken: String? = null): String {
+    val updated = if (customToken == null) {
+      settingsRepository.setIpcToken("")
+    } else {
+      settingsRepository.setIpcToken(customToken)
+    }
+    ipcToken = updated
+    return updated
+  }
 
   fun startRuntime() {
     // Ensure lazy graph initialized
@@ -159,6 +169,14 @@ class ServerContainer(context: Context) {
     }
 
     appScope.launch {
+      settingsRepository.ipcTokenFlow.collect { latestToken ->
+        if (latestToken.isNotBlank()) {
+          ipcToken = latestToken
+        }
+      }
+    }
+
+    appScope.launch {
       settingsRepository.ensureDefaultPinInitialized("1234")
       val token = settingsRepository.getOrCreateIpcToken()
       ipcToken = token
@@ -166,7 +184,7 @@ class ServerContainer(context: Context) {
       if (ipcServer == null) {
         ipcServer = LocalIpcHttpServer(
           port = cfg.ipcPort,
-          authToken = token,
+          authTokenProvider = { ipcToken },
           sessionRootDir = tdClientGateway.rootSessionsDirectory().absolutePath,
           userRepository = userRepository,
           smsMessageRepository = smsMessageRepository,

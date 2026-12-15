@@ -198,6 +198,7 @@ private fun ServerAdminHost(adminVm: ServerAdminViewModel) {
   val tgAccounts by adminVm.tgAccounts.collectAsStateWithLifecycle()
   val auditLogs by adminVm.auditLogs.collectAsStateWithLifecycle()
   val config by adminVm.config.collectAsStateWithLifecycle()
+  val liveIpcToken by adminVm.ipcToken.collectAsStateWithLifecycle()
   val nowMs by adminVm.currentTimeMs.collectAsStateWithLifecycle()
   val smsPermissionsGranted by adminVm.smsPermissionsGranted.collectAsStateWithLifecycle()
   val hardwareSmsEnabled by adminVm.hardwareSmsEnabled.collectAsStateWithLifecycle()
@@ -252,10 +253,13 @@ private fun ServerAdminHost(adminVm: ServerAdminViewModel) {
 
   if (isClientPreview) {
     BackHandler { navController.popBackStack() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val resolvedToken = liveIpcToken.ifBlank { adminVm.getIpcToken() }
     val clientVm: ClientViewModel = viewModel(
-      key = "embedded_client_${adminVm.getIpcToken()}",
+      key = "embedded_client_$resolvedToken",
       factory = ClientViewModel.Factory(
-        ipcToken = adminVm.getIpcToken(),
+        context = appContext,
+        ipcToken = resolvedToken,
         serverPhone = config.serverPhoneNumber,
       ),
     )
@@ -396,8 +400,10 @@ private fun ServerAdminHost(adminVm: ServerAdminViewModel) {
               ServerSettingsScreen(
                 config = config,
                 auditLogs = auditLogs,
-                ipcToken = adminVm.getIpcToken(),
+                ipcToken = liveIpcToken.ifBlank { adminVm.getIpcToken() },
                 onSaveConfig = adminVm::saveConfig,
+                onSaveIpcToken = adminVm::updateIpcToken,
+                onRegenerateIpcToken = adminVm::regenerateIpcToken,
                 onChangePin = adminVm::changeAdminPin,
                 onExportBackupClick = { exportLauncher.launch("sms_browser_backup.enc") },
                 onImportBackupClick = { importLauncher.launch(arrayOf("*/*")) },

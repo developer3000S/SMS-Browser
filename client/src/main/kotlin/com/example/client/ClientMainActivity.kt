@@ -30,7 +30,7 @@ class ClientMainActivity : ComponentActivity() {
     setContent {
       MaterialTheme(colorScheme = ClientDarkScheme) {
         val vm: ClientViewModel = viewModel(
-          factory = ClientViewModel.Factory(ipcToken = ""),
+          factory = ClientViewModel.Factory(context = applicationContext, ipcToken = ""),
         )
         ClientAppRoot(viewModel = vm)
       }

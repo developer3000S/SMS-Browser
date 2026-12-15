@@ -44,7 +44,7 @@ import kotlinx.serialization.json.Json
  */
 class LocalIpcHttpServer(
   private val port: Int,
-  private val authToken: String,
+  private val authTokenProvider: () -> String,
   private val sessionRootDir: String,
   private val userRepository: UserRepository,
   private val smsMessageRepository: SmsMessageRepository,
@@ -55,6 +55,31 @@ class LocalIpcHttpServer(
   private val telegramEngine: TelegramEngine,
   private val onCommandReceived: suspend (IpcCommandRequest) -> IpcCommandResponse,
 ) {
+  constructor(
+    port: Int,
+    authToken: String,
+    sessionRootDir: String,
+    userRepository: UserRepository,
+    smsMessageRepository: SmsMessageRepository,
+    smsQueueRepository: SmsQueueRepository,
+    telegramRepository: TelegramRepository,
+    tdClientGateway: TdClientGateway,
+    configRepository: ConfigRepository,
+    telegramEngine: TelegramEngine,
+    onCommandReceived: suspend (IpcCommandRequest) -> IpcCommandResponse,
+  ) : this(
+    port = port,
+    authTokenProvider = { authToken },
+    sessionRootDir = sessionRootDir,
+    userRepository = userRepository,
+    smsMessageRepository = smsMessageRepository,
+    smsQueueRepository = smsQueueRepository,
+    telegramRepository = telegramRepository,
+    tdClientGateway = tdClientGateway,
+    configRepository = configRepository,
+    telegramEngine = telegramEngine,
+    onCommandReceived = onCommandReceived,
+  )
   private val json = Json { ignoreUnknownKeys = true }
   private var serverSocket: ServerSocket? = null
   private var acceptJob: Job? = null
@@ -116,8 +141,9 @@ class LocalIpcHttpServer(
         }
       }
 
-      val token = headers["x-ipc-token"]
-      if (token != authToken) {
+      val expectedToken = authTokenProvider().trim()
+      val token = headers["x-ipc-token"]?.trim()
+      if (expectedToken.isBlank() || token != expectedToken) {
         writeHttpResponse(s, 401, """{"error":"Unauthorized IPC token"}""")
         return
       }

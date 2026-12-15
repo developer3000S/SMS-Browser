@@ -620,11 +620,6 @@ private fun ClientTelegramTab(state: ClientUiState, viewModel: ClientViewModel) 
 
 @Composable
 private fun ClientAuthTab(state: ClientUiState, viewModel: ClientViewModel) {
-  var serverPhoneDraft by remember(state.serverPhone) { mutableStateOf(state.serverPhone) }
-  var userPhoneDraft by remember(state.userPhone) { mutableStateOf(state.userPhone) }
-  var ipcUrlDraft by remember(state.ipcBaseUrl) { mutableStateOf(state.ipcBaseUrl) }
-  var ipcTokenDraft by remember(state.ipcToken) { mutableStateOf(state.ipcToken) }
-
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(vertical = 8.dp),
@@ -638,34 +633,54 @@ private fun ClientAuthTab(state: ClientUiState, viewModel: ClientViewModel) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Подключение и инвайт-активация", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
           OutlinedTextField(
-            value = userPhoneDraft,
-            onValueChange = { userPhoneDraft = it },
+            value = state.userPhone,
+            onValueChange = { viewModel.updateConnectionFields(userPhone = it) },
             label = { Text("Ваш номер E.164") },
-            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("client_user_phone_input"),
           )
           OutlinedTextField(
-            value = serverPhoneDraft,
-            onValueChange = { serverPhoneDraft = it },
+            value = state.serverPhone,
+            onValueChange = { viewModel.updateConnectionFields(serverPhone = it) },
             label = { Text("Номер SIM сервера E.164") },
-            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("client_server_phone_input"),
           )
           OutlinedTextField(
-            value = ipcUrlDraft,
-            onValueChange = { ipcUrlDraft = it },
+            value = state.ipcBaseUrl,
+            onValueChange = { viewModel.updateConnectionFields(baseUrl = it) },
             label = { Text("REST/IPC адрес сервера") },
-            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("client_ipc_url_input"),
           )
           OutlinedTextField(
-            value = ipcTokenDraft,
-            onValueChange = { ipcTokenDraft = it },
+            value = state.ipcToken,
+            onValueChange = { viewModel.updateConnectionFields(token = it) },
             label = { Text("IPC Токен") },
-            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Вставьте токен из настроек сервера") },
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("client_ipc_token_input"),
           )
           Button(
             onClick = {
-              viewModel.updateConnectionConfig(serverPhoneDraft, userPhoneDraft, ipcUrlDraft, ipcTokenDraft)
+              viewModel.updateConnectionConfig(
+                serverPhone = state.serverPhone,
+                userPhone = state.userPhone,
+                baseUrl = state.ipcBaseUrl,
+                token = state.ipcToken,
+              )
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("client_apply_connection_button"),
           ) {
             Text("Применить параметры подключения")
           }

@@ -15,6 +15,11 @@ import com.example.domain.model.TelegramSubscription
 import com.example.domain.model.TgFilterMode
 import com.example.domain.protocol.SmsCodec
 import com.example.domain.protocol.SmsSegmentInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,10 +62,18 @@ data class ClientUiState(
 
 class ClientViewModel(
   private val transport: ClientGatewayTransport = HttpIpcClientTransport(),
-  initialIpcToken: String = "",
+  private val preferencesRepository: ClientPreferencesRepository? = null,
+  private val initialIpcToken: String = "",
   initialServerPhone: String = "+79000000001",
   initialUserPhone: String = "+79991234567",
 ) : ViewModel() {
+
+  private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private var connectionPersistJob: Job? = null
+  private var urlPersistJob: Job? = null
+  private var filterPersistJob: Job? = null
+  private var tgPhonePersistJob: Job? = null
+  private var hasCustomServerPhone: Boolean = false
 
   private val _uiState = MutableStateFlow(
     ClientUiState(
@@ -72,19 +85,117 @@ class ClientViewModel(
   val uiState: StateFlow<ClientUiState> = _uiState.asStateFlow()
 
   init {
-    refreshStatus()
+    viewModelScope.launch {
+      if (preferencesRepository != null) {
+        val saved = preferencesRepository.load()
+        hasCustomServerPhone = saved.hasCustomServerPhone
+        val resolvedToken = saved.ipcToken.ifBlank { initialIpcToken }
+        val resolvedServerPhone = if (saved.hasCustomServerPhone) {
+          saved.serverPhone
+        } else {
+          initialServerPhone.ifBlank { saved.serverPhone }
+        }
+        _uiState.update {
+          it.copy(
+            serverPhone = resolvedServerPhone,
+            userPhone = saved.userPhone,
+            ipcBaseUrl = saved.ipcBaseUrl,
+            ipcToken = resolvedToken,
+            urlInput = saved.urlInput,
+            customCommand = saved.customCommand,
+            segmentInfo = SmsCodec.measure(saved.customCommand),
+            tgPhoneInput = saved.tgPhoneInput,
+            tgFilterMode = saved.tgFilterMode,
+            keywordsText = saved.keywordsText,
+            quietHoursEnabled = saved.quietHoursEnabled,
+            quietStartHour = saved.quietStartHour,
+            quietEndHour = saved.quietEndHour,
+          )
+        }
+        if (saved.ipcToken.isBlank() && initialIpcToken.isNotBlank()) {
+          persistScope.launch {
+            preferencesRepository.saveConnectionConfig(
+              serverPhone = resolvedServerPhone,
+              userPhone = saved.userPhone,
+              ipcBaseUrl = saved.ipcBaseUrl,
+              ipcToken = initialIpcToken,
+              markServerPhoneCustom = saved.hasCustomServerPhone,
+            )
+          }
+        }
+      }
+      refreshStatus()
+    }
+  }
+
+  fun updateConnectionFields(
+    serverPhone: String? = null,
+    userPhone: String? = null,
+    baseUrl: String? = null,
+    token: String? = null,
+  ) {
+    if (serverPhone != null) hasCustomServerPhone = true
+    _uiState.update { curr ->
+      curr.copy(
+        serverPhone = serverPhone ?: curr.serverPhone,
+        userPhone = userPhone ?: curr.userPhone,
+        ipcBaseUrl = baseUrl ?: curr.ipcBaseUrl,
+        ipcToken = token ?: curr.ipcToken,
+      )
+    }
+    scheduleConnectionPersist()
   }
 
   fun updateConnectionConfig(serverPhone: String, userPhone: String, baseUrl: String, token: String) {
+    val cleanServerPhone = serverPhone.trim()
+    val cleanUserPhone = userPhone.trim()
+    val cleanBaseUrl = baseUrl.trim().ifEmpty { "http://127.0.0.1:8765" }
+    val cleanToken = token.trim()
+    hasCustomServerPhone = true
+
     _uiState.update {
       it.copy(
-        serverPhone = serverPhone.trim(),
-        userPhone = userPhone.trim(),
-        ipcBaseUrl = baseUrl.trim(),
-        ipcToken = token.trim(),
+        serverPhone = cleanServerPhone,
+        userPhone = cleanUserPhone,
+        ipcBaseUrl = cleanBaseUrl,
+        ipcToken = cleanToken,
+        statusMessage = if (cleanToken.isBlank()) {
+          "Настройки сохранены (укажите IPC токен для IPC или используйте SMS)"
+        } else {
+          "Настройки подключения сохранены, проверка IPC..."
+        },
       )
     }
-    refreshStatus()
+
+    connectionPersistJob?.cancel()
+    if (preferencesRepository != null) {
+      persistScope.launch {
+        preferencesRepository.saveConnectionConfig(
+          serverPhone = cleanServerPhone,
+          userPhone = cleanUserPhone,
+          ipcBaseUrl = cleanBaseUrl,
+          ipcToken = cleanToken,
+          markServerPhoneCustom = true,
+        )
+      }
+    }
+    refreshStatus(announceSaved = true)
+  }
+
+  private fun scheduleConnectionPersist() {
+    val repo = preferencesRepository ?: return
+    connectionPersistJob?.cancel()
+    connectionPersistJob = persistScope.launch {
+      delay(250L)
+      val s = _uiState.value
+      repo.saveConnectionConfig(
+        serverPhone = s.serverPhone,
+        userPhone = s.userPhone,
+        ipcBaseUrl = s.ipcBaseUrl,
+        ipcToken = s.ipcToken,
+        markServerPhoneCustom = hasCustomServerPhone,
+      )
+    }
   }
 
   fun updateUrlInput(url: String) {
@@ -96,6 +207,7 @@ class ClientViewModel(
         segmentInfo = SmsCodec.measure(cmd),
       )
     }
+    scheduleUrlPersist()
   }
 
   fun updateCustomCommand(cmd: String) {
@@ -104,6 +216,17 @@ class ClientViewModel(
         customCommand = cmd,
         segmentInfo = SmsCodec.measure(cmd),
       )
+    }
+    scheduleUrlPersist()
+  }
+
+  private fun scheduleUrlPersist() {
+    val repo = preferencesRepository ?: return
+    urlPersistJob?.cancel()
+    urlPersistJob = persistScope.launch {
+      delay(250L)
+      val s = _uiState.value
+      repo.saveUrlAndCommand(s.urlInput, s.customCommand)
     }
   }
 
@@ -118,6 +241,13 @@ class ClientViewModel(
         tgCodeInput = code ?: s.tgCodeInput,
         tgPasswordInput = password ?: s.tgPasswordInput,
       )
+    }
+    if (phone != null && preferencesRepository != null) {
+      tgPhonePersistJob?.cancel()
+      tgPhonePersistJob = persistScope.launch {
+        delay(250L)
+        preferencesRepository.saveTelegramPhone(phone)
+      }
     }
   }
 
@@ -137,24 +267,55 @@ class ClientViewModel(
         quietEndHour = (quietEnd ?: s.quietEndHour).coerceIn(0, 23),
       )
     }
+    if (preferencesRepository != null) {
+      filterPersistJob?.cancel()
+      filterPersistJob = persistScope.launch {
+        delay(200L)
+        val s = _uiState.value
+        preferencesRepository.saveFilterSettings(
+          mode = s.tgFilterMode,
+          keywordsText = s.keywordsText,
+          quietHoursEnabled = s.quietHoursEnabled,
+          quietStartHour = s.quietStartHour,
+          quietEndHour = s.quietEndHour,
+        )
+      }
+    }
   }
 
-  fun refreshStatus() {
+  fun refreshStatus(announceSaved: Boolean = false) {
     val s = _uiState.value
-    if (s.ipcToken.isBlank()) return
+    if (s.ipcToken.isBlank()) {
+      if (announceSaved) {
+        _uiState.update { it.copy(serverOnline = false, statusMessage = "Настройки сохранены (IPC токен не задан)") }
+      }
+      return
+    }
     viewModelScope.launch {
       transport.getServerStatus(s.ipcBaseUrl, s.ipcToken).onSuccess { status ->
-        _uiState.update {
-          it.copy(
+        _uiState.update { curr ->
+          val nextServerPhone = if (!hasCustomServerPhone && status.serverPhone.isNotBlank()) {
+            status.serverPhone
+          } else {
+            curr.serverPhone
+          }
+          curr.copy(
             serverOnline = status.running,
-            serverPhone = status.serverPhone,
+            serverPhone = nextServerPhone,
             statusMessage = "IPC подключен | Активных пользователей: ${status.activeUsers} | TG: ${status.activeTgSessions}",
           )
         }
         refreshMessages()
       }.onFailure { err ->
         _uiState.update {
-          it.copy(serverOnline = false, statusMessage = "IPC недоступен: ${err.message}")
+          it.copy(
+            serverOnline = false,
+            statusMessage = if (announceSaved) {
+              "Настройки сохранены • IPC недоступен: ${err.message}"
+            } else {
+              "IPC недоступен: ${err.message}"
+            },
+          )
         }
       }
     }
@@ -304,6 +465,18 @@ class ClientViewModel(
 
   fun saveTelegramFilters() {
     val s = _uiState.value
+    filterPersistJob?.cancel()
+    if (preferencesRepository != null) {
+      persistScope.launch {
+        preferencesRepository.saveFilterSettings(
+          mode = s.tgFilterMode,
+          keywordsText = s.keywordsText,
+          quietHoursEnabled = s.quietHoursEnabled,
+          quietStartHour = s.quietStartHour,
+          quietEndHour = s.quietEndHour,
+        )
+      }
+    }
     val keywords = s.keywordsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     viewModelScope.launch {
       transport.updateTelegramFilters(
@@ -317,9 +490,9 @@ class ClientViewModel(
           quietHoursEnd = if (s.quietHoursEnabled) s.quietEndHour else null,
         ),
       ).onSuccess {
-        _uiState.update { it.copy(statusMessage = "Фильтры и тихие часы сохранены на сервере") }
+        _uiState.update { it.copy(statusMessage = "Фильтры и тихие часы сохранены локально и на сервере") }
       }.onFailure { e ->
-        _uiState.update { it.copy(statusMessage = "Ошибка сохранения фильтров: ${e.message}") }
+        _uiState.update { it.copy(statusMessage = "Сохранено локально • Ошибка отправки на сервер: ${e.message}") }
       }
     }
   }
@@ -335,13 +508,16 @@ class ClientViewModel(
   }
 
   class Factory(
-    private val ipcToken: String,
+    private val context: Context? = null,
+    private val ipcToken: String = "",
     private val serverPhone: String = "+79000000001",
     private val userPhone: String = "+79991234567",
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+      val repo = context?.let { ClientPreferencesRepository(it.applicationContext) }
       return ClientViewModel(
+        preferencesRepository = repo,
         initialIpcToken = ipcToken,
         initialServerPhone = serverPhone,
         initialUserPhone = userPhone,
