@@ -88,7 +88,7 @@ class LocalIpcHttpServer(
     if (acceptJob?.isActive == true) return
     acceptJob = scope.launch(Dispatchers.IO) {
       runCatching {
-        val socket = ServerSocket(port, 16, InetAddress.getByName("127.0.0.1"))
+        val socket = ServerSocket(port, 16, InetAddress.getByName("0.0.0.0"))
         serverSocket = socket
         while (isActive && !socket.isClosed) {
           val client = runCatching { socket.accept() }.getOrNull() ?: break

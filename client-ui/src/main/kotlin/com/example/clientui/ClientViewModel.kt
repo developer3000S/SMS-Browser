@@ -149,7 +149,12 @@ class ClientViewModel(
   fun updateConnectionConfig(serverPhone: String, userPhone: String, baseUrl: String, token: String) {
     val cleanServerPhone = serverPhone.trim()
     val cleanUserPhone = userPhone.trim()
-    val cleanBaseUrl = baseUrl.trim().ifEmpty { "http://127.0.0.1:8765" }
+    val rawUrl = baseUrl.trim().ifEmpty { "http://127.0.0.1:8765" }
+    val cleanBaseUrl = if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
+      rawUrl.trimEnd('/')
+    } else {
+      "http://${rawUrl.trimEnd('/')}"
+    }
     val cleanToken = token.trim()
     hasCustomServerPhone = true
 
